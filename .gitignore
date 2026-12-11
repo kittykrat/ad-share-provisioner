@@ -1,0 +1,6 @@
+*.log
+*.txt
+*.json
+*.xml
+*.csv
+.credential/
