@@ -92,7 +92,7 @@ Function Start-Script
 
 Start-Script
 
-# --- STEP 1: IMPORT_MODULES ---
+# --- STEP 1: IMPORT MODULES ---
 
 $ImportModules = Import-Modules -Now $Now -LogFile $LogFile
 
@@ -107,6 +107,50 @@ If ($ImportModules.PrereqPassed -eq $false -or $ImportModules.Errors -gt 0)
 
 Write-Host "`n`nPrerequesite Checks completed.`n" -ForegroundColor DarkGray
 
-$ADDTOTALS = Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules'
+$ADDTOTALS = Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules' -Stats $Stats
 
 #-----------------------------------------------------------
+
+# --- STEP 2: CREATE ADGROUPS ---
+
+$IngestRoles = Ingest-Roles -Now $Now -LogFile $LogFile -InitialDirectory $InitialDirectory
+
+If ($IngestRoles."Valid-CSV"[0] -eq $false -or $IngestRoles.Errors -gt 0)
+{
+  Add-LogEntry "ERROR" "02-ROLE_INGESTION.ps1 failed prerequesite checks or returned an error."
+  Write-Host "`n`n############### `n### SUMMARY ###`n###############`n`n"
+  Calc-Stats -StepStats $IngestRoles -StepName 'Ingest-Roles'
+  Write-Error "CRITICAL: 02-ROLE_INGESTION.ps1 failed prerequesite checks or returned an error."
+  exit
+}
+
+Write-Host "`n`nRole Ingestion completed.`n" -ForegroundColor DarkGray
+
+$ADDTOTALS = Calc-Stats -StepStats $IngestRoles -StepName 'Ingest-Roles' -Stats $Stats
+
+#-----------------------------------------------------------
+
+# --- STEP 3: SHARE GROUP CREATION ---
+
+$ShareGroup = Share-Group -Now $Now -LogFile $LogFile -InitialDirectory $InitialDirectory
+
+If ($ShareGroup."Valid-CSV"[1] -eq $false -or $ShareGroup.Errors -gt 0)
+{
+  Add-LogEntry "ERROR" "03-SHARE_GROUPS.ps1 failed prerequesite checks or returned an error."
+  Write-Host "`n`n############### `n### SUMMARY ###`n###############`n`n"
+  Calc-Stats -StepStats $ShareGroup -StepName 'Share-Group'
+  Write-Error "CRITICAL: 03-SHARE_GROUPS.ps1 failed prerequesite checks or returned an error."
+  exit
+}
+
+Write-Host "`n`nShare Group(s) creation completed.`n" -ForegroundColor DarkGray
+
+$ADDTOTALS = Calc-Stats -StepStats $ShareGroup -StepName 'Share-Group' -Stats $Stats
+
+#-----------------------------------------------------------
+
+# --- STEP 4: FOLDER CREATION ---
+
+Write-Host "$Template for folder creation"
+
+Add-LogEntry "INFO" "main.ps1 has successfully completed."
