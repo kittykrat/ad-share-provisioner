@@ -68,6 +68,7 @@ Function CheckPrerequisites
   }
 
   # 4: The Exchange Library Microsoft.Exchange.ManagedLexRuntime.MppgRruntime.dll is required for the proper execution of this script.
+  # Replace $ExchangeDLLPath with your actual 'Microsoft.Exchange.ManagedLexRuntime.MppgRruntime.dll' file."
   $ExchangeDLL = "$ExchangeDLLPath"
   If ((!(Test-Path $ExchangeDLL)) -and $EnableMailbox)
   {
@@ -79,9 +80,18 @@ Function CheckPrerequisites
     Add-LogEntry "INFO" "[PREREQUISITES] $ExchangeDLL is present."
     $Stats["NumofChecks"]++
   }
-
+  # If one or more prerequisites haven't been met, stop the execution of the script.
   If ($PrerequisitesFailed -ne 0)
   {
-    Write-Host "Some prerequisites haven't been met
+    Write-Host "Some prerequisites haven't been met. Stopping Execution. Check $LogFile for more details."
+    exit
   }
+  $Stats["PrereqPassed"]=$true
 }
+
+#-----------------------------------------------------------
+
+# Create LogFile and add first message
+Add-Content -Path $LogFile -Value "$(Get-TimeStamp) INFO: User $env:Username running 01-IMPORT_MODULES.ps1 from $env:computername"
+CheckPrerequisites
+Add-LogEntry "INFO" "01-IMPORT_MODULES.ps1 has successfully completed."
