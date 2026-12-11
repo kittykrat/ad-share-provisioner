@@ -96,8 +96,17 @@ Start-Script
 
 $ImportModules = Import-Modules -Now $Now -LogFile $LogFile
 
+If ($ImportModules.PrereqPassed -eq $false -or $ImportModules.Errors -gt 0)
+{
+  Add-LogEntry "ERROR" "01-IMPORT_MODULES.ps1 failed prerequesite checks or returned an error."
+  Write-Host "`n`n############### `n### SUMMARY ###`n###############`n`n"
+  Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules'
+  Write-Error "CRITICAL: 01-IMPORT_MODULES.ps1 failed prerequesite checks or returned an error."
+  exit
+}
+
 Write-Host "`n`nPrerequesite Checks completed.`n" -ForegroundColor DarkGray
 
-$ADDTOTAL = Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules'
+$ADDTOTALS = Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules'
 
 #-----------------------------------------------------------
