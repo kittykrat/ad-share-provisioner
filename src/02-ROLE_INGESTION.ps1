@@ -153,6 +153,22 @@ Function ImportRoles {
         Add-LogEntry "ERROR" "$Message : $ErrorMessage"
       }
     }
+    Sleep(15)
+    If ($Members -ne "") {
+      ForEach ($Member in $Members) {
+      Try
+      {
+        Get-ADGroup -filter 'name -eq $RoleName' | Add-ADGroupMember -Members $Member
+        Add-LogEntry "INFO" "$Member added to $RoleName."
+      }
+      Catch
+      {
+        $Message = "An error has occurred while attempting to add $Member to $RoleName."
+        $ErrorMessage = $_.Exception.MEssage
+        Write-Host -Foregroundcolor Red "$Message : $ErrorMessage"
+        Add-LogEntry "ERROR" "$Message : $ErrorMessage"
+      }
+    }
   }
 }
 
@@ -161,3 +177,45 @@ Function ImportRoles {
 #
 
 Countdown .25
+
+#
+# Hide the groups from the Global Address List
+#
+ForEach($RoleName in $CreatedRole) {
+  Try
+  {
+    Get-ADGroup -filter 'name -eq $RoleName' | Set-ADObject -ProtectedFromAccidentalDeletion $True
+    Set-DistributionGroup $RoleName -HiddenFromAddressListsEnabled $true
+    Write-Host -Foregroundcolor Yellow "$RoleName hidden from the Global address list !`n"
+    Add-LogEntry "INFO" "$RoleName hidden from the Global Address list."
+  }
+  Catch
+  {
+    $Message = "An error has occurred while attempting to hide $RoleName from the Global Address List."
+    $ErrorMessage = $_.Exception.Message
+    Write-Host -Foregroundcolor Red $Message
+    Add-LogEntry "ERROR" "$Message : $ErrorMessage"
+  }
+}
+
+#
+# Update the Group description
+#
+$Count=0
+ForEach($RoleName in $CreatedRole) {
+    Try
+    {
+      Get-ADGroup -filter 'name -eq $RoleName' | Set-ADGroup -Description $CreatedRoleNote[$Count]
+      Write-Host -Foregroundcolor Yellow $RoleName description updated"
+      Add-LogEntry "INFO" "$RoleName description updated."
+      $Count++
+    }
+    Catch
+    {
+      $Message = "An error has occurred while attempting to update the description for $RoleName."
+      $ErrorMessage = $_.Exception.Message
+      Add-LogEntry "ERROR" "$Message : $ErrorMessage"
+      Write-Host -Foregroundcolor Red $Message
+    }
+  }
+}
