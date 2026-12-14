@@ -15,7 +15,7 @@
 param(
   [Parameter(
   Mandatory,
-  HelpMEssage = "Please choose an environment. Allowed entires: 'TEST', 'STAGING', 'PRODUCTION'"
+  HelpMEssage = "Please choose an environment. Allowed entries: 'TEST', 'STAGING', 'PRODUCTION'"
   )][ValidateSet("TEST", "STAGING", "PRODUCTION")][String] $Environment,
   [Switch] $Users,
   [Switch] $Admins,
