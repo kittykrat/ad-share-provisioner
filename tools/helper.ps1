@@ -9,75 +9,109 @@
 # Remarks       : 
 # Syntax        : 
 #-----------------------------------------------------------
-#requires -Modules ActiveDirectory
 #requires -Version 5.1
 [CmdletBinding()]
-param()
+param(
+    [string] $LogFile
+)
 
-#-----------------------------------------------------------
-# INITIALIZATION & DECLARATIVES
-#-----------------------------------------------------------
-
-$Stats = [ordered]@{"PrereqPassed"=false; "NumofChecks"=0; "Valid-CSV"=@($false,$false); "Errors"=0; "Warnings"=0}
-$Now Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
-$LogFile = "$PSScriptRoot\Log\$Now.log"
-Add-Content -Path $LogFile -Value "$(Get-TimeStamp) INFO: helper.ps1 loaded`n-----------------------------------------------------------"
-#-----------------------------------------------------------
-# FUNCTIONS
-#-----------------------------------------------------------
-
-# Function to add log entries, then increment the count of 'WARNING' and 'ERROR' count.
-Function Add-LogEntry($Level, $Message)
-{
-  $LogMessage = "$(Get-TimeStamp) ${Level}: $Message"
-  Add-Content -Path $LogFile -Value $LogMessage
-  Switch ($Level) {
-    "WARNING" { $Stats["Warnings"]++ ; Break}
-    "ERROR" { $Stats["Errors"]++ ; Break}
-  }
+# Initialize the shared state if it does not already exist.
+if ($null -eq $script:Stats) {
+    $script:Stats = [ordered]@{
+        PrereqPassed = $false
+        NumofChecks  = 0
+        'Valid-CSV'  = @($false, $false)
+        Errors       = 0
+        Warnings     = 0
+    }
 }
 
-# Function to grab the current timestamp for the running log.
-Function Get-TimeStamp
-{
-  Return "[{0:MM/dd/yy} {0:HH:mm:ss}]" -f (Get-Date)
+# Create a log beside the repository's tools directory.
+if ([string]::IsNullOrWhiteSpace($LogFile)) {
+    $RepositoryRoot = Split-Path -Parent $PSScriptRoot
+    $LogDirectory = Join-Path $RepositoryRoot 'Log'
+
+    if (-not (Test-Path $LogDirectory)) {
+        New-Item -ItemType Directory -Path $LogDirectory | Out-Null
+    }
+
+    $Now = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
+    $LogFile = Join-Path $LogDirectory "$Now.log"
 }
 
-# Function for testing purposes, to put breakpoints in the script in-case the script keeps running without an error message stopping the execution.
-Function Confirmation-Check()
-{
-  Write-Host "`nCheckpoint Reached.`n" -BackgroundColor Black -ForegroundColor Green
-  $Confirmation = Read-Host "`nProceed to next step? YES/NO"
+$script:LogFile = $LogFile
+New-Item -ItemType File -Path $script:LogFile -Force | Out-Null
 
-  If ($Confirmation -ne 'YES')
-  {
-    Add-LogEntry "INFO" "User aborted the execution of the script."
-  }
+Function Get-TimeStamp {
+    return '[{0:MM/dd/yy} {0:HH:mm:ss}]' -f (Get-Date)
 }
 
-Function Calc-Stats 
-{
-  param($StepStats, $StepName)
+Function Add-LogEntry {
+    param(
+        [ValidateSet('INFO', 'WARNING', 'ERROR')]
+        [string] $Level,
 
-  If ($StepName -eq 'Import-Modules')
-  {
-    $script:Stats["PrereqPassed"]  = [bool]$StepStats.PrereqPassed
-    $script:Stats["NumofChecks"]   = [int]$StepStats.NumofChecks
-    $script:Stats["Errors"]       += [int]$StepStats.Errors
-    $script:Stats["Warnings"]     += [int]$StepStats.Warnings
-  }
-  If ($StepName -eq 'Ingest-Roles')
-  {
-    $script:Stats[""] =
-    $script:Stats["Valid-CSV"][0] = [bool]($StepStats.'Valid-CSV'[0])
-    $script:Stats["Errors"]   += [int]$StepStats.Errors
-    $script:Stats["Warnings"] += [int]$StepStats.Warnings
-  }
-  If ($StepName -eq 'Share-Group')
-  {
-    $script:Stats["Valid-CSV"][1] = [bool]($StepStats.'Valid-CSV'[1])
-    $script:Stats["Errors"]   += [int]$StepStats.Errors
-    $script:Stats["Warnings"] += [int]$StepStats.Warnings
-  }
-  $script:Stats
+        [Parameter(Mandatory)]
+        [string] $Message
+    )
+
+    $LogMessage = "$(Get-TimeStamp) ${Level}: $Message"
+    Add-Content -Path $script:LogFile -Value $LogMessage -Encoding UTF8
+
+    switch ($Level) {
+        'WARNING' { $script:Stats['Warnings']++ }
+        'ERROR'   { $script:Stats['Errors']++ }
+    }
 }
+
+Function Confirmation-Check {
+    Write-Host "`nCheckpoint Reached.`n" -ForegroundColor Green
+    $Confirmation = Read-Host 'Proceed to next step? YES/NO'
+
+    if ($Confirmation -ne 'YES') {
+        Add-LogEntry 'INFO' 'User aborted the execution of the script.'
+        return $false
+    }
+
+    return $true
+}
+
+Function Calc-Stats {
+    param(
+        [Parameter(Mandatory)]
+        [object] $StepStats,
+
+        [Parameter(Mandatory)]
+        [string] $StepName,
+
+        [object] $Stats
+    )
+
+    switch ($StepName) {
+        'Import-Modules' {
+            $script:Stats['PrereqPassed'] =
+                [bool] $StepStats.PrereqPassed
+            $script:Stats['NumofChecks'] =
+                [int] $StepStats.NumofChecks
+        }
+
+        'Ingest-Roles' {
+            $ValidCsvValues = @($StepStats.'Valid-CSV')
+            $script:Stats['Valid-CSV'][0] =
+                [bool] $ValidCsvValues[0]
+        }
+
+        'Share-Group' {
+            $ValidCsvValues = @($StepStats.'Valid-CSV')
+            $script:Stats['Valid-CSV'][1] =
+                [bool] $ValidCsvValues[1]
+        }
+    }
+
+    $script:Stats['Errors'] += [int] $StepStats.Errors
+    $script:Stats['Warnings'] += [int] $StepStats.Warnings
+
+    return $script:Stats
+}
+
+Add-LogEntry 'INFO' 'helper.ps1 loaded'
