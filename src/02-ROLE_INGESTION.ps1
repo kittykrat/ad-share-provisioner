@@ -103,7 +103,61 @@ Function ImportRoles {
   $CreatedRoleNote = @()
   $CreatedRoleMembers = @()
 
-  For
+  ForEach($Role in $ADRoles) {
 
+    # Get Name and Path from the source file
+    $RoleName = $Role.role
+    #$RoleNote = $Role.notes
+    $Members = $Role.members.Split(";")
 
+    # Display the name and notes of the new Application Role
+    Write-Host -Foregroundcolor Yellow "Creating Shared Mailbox $RoleName"
+    Add-LogEntry "INFO" "Creating Shared Mailbox $RoleName"
+    Try
+    {
+      # Check if the group already exists
+      $GroupExists = Get-DistributionGroup -id $RoleName -ErrorAction Stop
+      Write-Host -Foregroundcolor Red "$RoleName already exists ...skipping !`n"
+      Add-LogEntry "INFO" "$RoleName already exists. Skipping."
+    }
+    Catch
+    {
+      Try
+      {
+        If ($Admins) 
+        {
+          $OU = "OU=Administration,OU=Roles,DC=$Domain,DC=example,DC=com"
+        }
+        Else
+        {
+          $OU = "OU=User,OU=Roles,DC=$Domain,DC=example,DC=com"
+        }
+        # Create Mail Enabled Security Group
+        New-DistributionGroup -Name $RoleName `
+        -Alias $RoleName `
+        -Type security `
+        -OrganizationalUnit $OU `
+        -Notes $RoleNote
+        $CreatedRole+=$RoleName
+        $CreatedRoleNote+=$RoleNote
+        $CreatedRoleMembers+=$Members
+
+        Write-Host -Foregroundcolor Yellow "$RoleName Mail Enabled Security Group Created!`n"
+        Add-LogEntry "INFO" "$RoleName mail Enabled Security Group Created."
+      }
+      Catch
+      {
+        $Message = "An error has occurred while creating Mail Enabled Secuirty Group $Rolename."
+        $ErrorMessage = $_.Exception.MEssage
+        Write-Host -Foregroundcolor Red "$Message : $ErrorMessage"
+        Add-LogEntry "ERROR" "$Message : $ErrorMessage"
+      }
+    }
+  }
 }
+
+#
+# Wait 15 seconds for group to be available on the DC
+#
+
+Countdown .25
