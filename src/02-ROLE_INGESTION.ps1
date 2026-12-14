@@ -21,7 +21,7 @@ param(
   [Switch] $Admins,
   [Switch] $Apps,
   [String] $CSV,
-  [String] $LogFile
+  [String] $LogFile,
   [String] $InitialDirectory
 )
 
@@ -31,7 +31,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Stats = [ordered]@{"Valid-CSV"=@($false,$false); "Errors"=0; "Warnings"=0;}
-$Domain-$env:USERDOMAIN
+$Domain = $env:USERDOMAIN
 
 #-----------------------------------------------------------
 # FUNCTIONS
@@ -59,7 +59,7 @@ Function CountDown($waitMinutes)
 
 Function Get-FileName($InitialDirectory)
 {
-  [System.Reflection.Assemly]::LoadWithPartialName("System.windows.forms") | Out-Null
+  [System.Reflection.Assembly]::LoadWithPartialName("System.windows.forms") | Out-Null
   $OpenFileDialog = New-Object System.Windows.Forms.OpenFileDialog
   $OpenFileDialog.InitialDirectory = $InitialDirectory
   $OpenFileDialog.Filter = "CSV (*.csv)| *.csv"
@@ -74,15 +74,15 @@ Function ImportCSV($CSVPath)
     $ADRoles = Import-CSV $CSVPath
     $NumberOfRoles = $ADRoles.Count
     $Sample = $ADRoles[0]
-    $Stats["Valid-CSV"][0] =+ $true
-    $Confirmation - Read-Host "`nLooks like that CSV file contains $NumberOfRoles roles in the following format:`n`n$Sample`n`nAre you sure you want to proceed? YES/NO"
+    $Stats["Valid-CSV"][0] += $true
+    $Confirmation = Read-Host "`nLooks like that CSV file contains $NumberOfRoles roles in the following format:`n`n$Sample`n`nAre you sure you want to proceed? YES/NO"
   }
   Catch
   {
     $ErrorMessage = $_.Exception.Message
     Add-LogEntry "ERROR" "An error occurred while importing the CSV file : $ErrorMessage"
     Write-Host "An error occurred while importing the CSV file : $ErrorMessage"
-    $Stats["Valid-CSV"] =+ $false
+    $Stats["Valid-CSV"] += $false
     exit
   }
 
@@ -107,7 +107,7 @@ Function ImportRoles {
 
     # Get Name and Path from the source file
     $RoleName = $Role.role
-    #$RoleNote = $Role.notes
+    $RoleNote = $Role.notes
     $Members = $Role.members.Split(";")
 
     # Display the name and notes of the new Application Role
@@ -206,7 +206,7 @@ ForEach($RoleName in $CreatedRole) {
     Try
     {
       Get-ADGroup -filter 'name -eq $RoleName' | Set-ADGroup -Description $CreatedRoleNote[$Count]
-      Write-Host -Foregroundcolor Yellow $RoleName description updated"
+      Write-Host -Foregroundcolor Yellow "$RoleName description updated"
       Add-LogEntry "INFO" "$RoleName description updated."
       $Count++
     }
@@ -230,7 +230,7 @@ Add-Content -Path $Logfile -Value "$(Get-TimeStamp) INFO: User $env:Username run
 If ($CSV -and (Test-Path $CSV)) {
   $ADRoles = ImportCSV $CSV
   Add-LogEntry "INFO" "Working with $CSV."
-  $Stats["Valid-CSV"] =+ $true
+  $Stats["Valid-CSV"] += $true
 }
 Else
 {
