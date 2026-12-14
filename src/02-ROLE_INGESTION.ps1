@@ -219,3 +219,37 @@ ForEach($RoleName in $CreatedRole) {
     }
   }
 }
+
+#-----------------------------------------------------------
+# Script Begins
+#-----------------------------------------------------------
+
+# Add run to LogFile and add first message
+Add-Content -Path $Logfile -Value "$(Get-TimeStamp) INFO: User $env:Username running 02-ROLE_INGESTION.ps1 from $env:computername"
+
+If ($CSV -and (Test-Path $CSV)) {
+  $ADRoles = ImportCSV $CSV
+  Add-LogEntry "INFO" "Working with $CSV."
+  $Stats["Valid-CSV"] =+ $true
+}
+Else
+{
+  Write-Host "No valid CSV was specified. Please select a valid CSV"
+  If ($ValidCSV = Get-FileName($PSScriptROot)) 
+  {
+    $ADRoles = ImportCSV $ValidCSV
+    Add-Content -Path $Logfile -Value "$(Get-TimeStamp) INFO: Working with $ValidCSV."
+
+  }
+  Else
+  {
+    Add-Content -Path $Logfile -Value "$(Get-TimeStamp) ERROR: No valid CSV was presented. Exiting."
+    Write-Host "ERROR: No valid CSV was presented. Exiting."
+    exit
+  }
+}
+
+ImportRoles
+
+Add-LogEntry "INFO" "02-ROLE_INGESTION.ps1 has successfully completed."
+Add-Content -Path $LogFile -Value "----------------------------------------------------------------------------------------------"
