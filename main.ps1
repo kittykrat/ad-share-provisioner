@@ -9,148 +9,119 @@
 # Remarks       : 
 # Syntax        : 
 #-----------------------------------------------------------
-#requires -Modules ActiveDirectory
 #requires -Version 5.1
 [CmdletBinding()]
-param()
+param(
+    [Parameter(Mandatory)]
+    [ValidateSet('TEST', 'STAGING', 'PRODUCTION')]
+    [string] $Environment,
+
+    [string] $CSV
+)
 
 #-----------------------------------------------------------
 # INITIALIZATION & DECLARATIVES
 #-----------------------------------------------------------
 
-$Stats = [ordered]@{"PrereqPassed"=$false; "NumofChecks"=0; "Valid-CSV"=@{$false,$false); "Errors"=0; "Warnings"=0}
-$Now = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
-$LogFile = "$PSScriptRoot\Log\$Now.log"
-$CurrentRun Add-Content -Path $LogFile -Value "$(Get-TimeStamp) INFO: User $env:Username running 'main.ps1' from $env:computername`n-----------------------------------------------------------"
+$ErrorActionPreference = 'Stop'
+
+# Load shared logging and run statistics.
 . "$PSScriptRoot\tools\helper.ps1"
-$Domain=$env:USERDOMAIN
-$InitialDirectory = "$PSScriptRoot/Samples"
+$LogFile = $script:LogFile
+$InitialDirectory = Join-Path $PSScriptRoot 'samples'
+
+Add-LogEntry 'INFO' "Starting as $env:USERNAME on $env:COMPUTERNAME"
 
 #-----------------------------------------------------------
 # FUNCTIONS
 #-----------------------------------------------------------
 
-Function Import-Modules
-{
-param(
-  $Now,
-  $LogFile,
-  $Stats
-  )
-  . "$PSScriptRoot\src\01-IMPORT_MODULES.ps1" -LogFile $LogFile
-  return $Stats
+function Invoke-ModuleChecks {
+    param([Parameter(Mandatory)][string] $LogFile)
+
+    . "$PSScriptRoot\src\01-IMPORT_MODULES.ps1" -LogFile $LogFile
+    return $Stats
 }
 
-Function Ingest-Roles
-{
-param(
-  $Now,
-  $LogFile,
-  $Stats
-  )
-  . "$PSScriptRoot\src\02-ROLE_INGESTION.ps1" -LogFile $LogFile
-  return $Stats
-}
+function Invoke-RoleIngestion {
+    param(
+        [Parameter(Mandatory)][string] $Environment,
+        [Parameter(Mandatory)][string] $LogFile,
+        [Parameter(Mandatory)][string] $InitialDirectory,
+        [string] $CSV
+    )
 
-Function Share-Group
-{
-  param(
-  $Now,
-  $LogFile,
-  $Stats
-  )
-  . "$PSScriptRoot\src\03-SHARE_GROUPS.ps1" -LogFile $LogFile
-  return $Stats
-}
-
-Function Create-Folder
-{
-  param(
-  $Now,
-  $LogFile,
-  $Stats
-  )
-  . "$PSScriptRoot\src\04-CREATE_FOLDER.ps1" -LogFile $LogFile
-  return $Stats
-}
-
-Function Start-Script
-{
-  Write-Host "`nRunning Prerequesite Checks" -BackgroundColor Black -ForegroundColor Yellow -NoNewline
-  sleep 1
-  Write-Host "." -BackgroundColor Black -ForegroundColor Yellow -NoNewline
-  sleep 1
-  Write-Host "." -BackgroundColor Black -ForegroundColor Yellow -NoNewline
-  sleep 1
-  Write-Host "." -BackgroundColor Black -ForegroundColor Yellow -NoNewline
-  sleep 2
+    . "$PSScriptRoot\src\02-ROLE_INGESTION.ps1" `
+        -Environment $Environment `
+        -CSV $CSV `
+        -LogFile $LogFile `
+        -InitialDirectory $InitialDirectory
+    return $Stats
 }
 
 #-----------------------------------------------------------
 # START SCRIPT
 #-----------------------------------------------------------
 
-Start-Script
-
-# --- STEP 1: IMPORT MODULES ---
-
-$ImportModules = Import-Modules -Now $Now -LogFile $LogFile
-
-If ($ImportModules.PrereqPassed -eq $false -or $ImportModules.Errors -gt 0)
-{
-  Add-LogEntry "ERROR" "01-IMPORT_MODULES.ps1 failed prerequesite checks or returned an error."
-  Write-Host "`n`n############### `n### SUMMARY ###`n###############`n`n"
-  Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules'
-  Write-Error "CRITICAL: 01-IMPORT_MODULES.ps1 failed prerequesite checks or returned an error."
-  exit
+try {
+    $ErrorsBeforeModuleChecks = [int] $script:Stats.Errors
+    $ImportModules = Invoke-ModuleChecks -LogFile $LogFile
+}
+catch {
+    Add-LogEntry 'ERROR' "Module checks failed: $($_.Exception.Message)"
+    Write-Host "Module checks failed. See log: $LogFile" -ForegroundColor Red
+    exit 1
 }
 
-Write-Host "`n`nPrerequesite Checks completed.`n" -ForegroundColor DarkGray
-
-$ADDTOTALS = Calc-Stats -StepStats $ImportModules -StepName 'Import-Modules' -Stats $Stats
-
-#-----------------------------------------------------------
-
-# --- STEP 2: CREATE ADGROUPS ---
-
-$IngestRoles = Ingest-Roles -Now $Now -LogFile $LogFile -InitialDirectory $InitialDirectory
-
-If ($IngestRoles."Valid-CSV"[0] -eq $false -or $IngestRoles.Errors -gt 0)
-{
-  Add-LogEntry "ERROR" "02-ROLE_INGESTION.ps1 failed prerequesite checks or returned an error."
-  Write-Host "`n`n############### `n### SUMMARY ###`n###############`n`n"
-  Calc-Stats -StepStats $IngestRoles -StepName 'Ingest-Roles'
-  Write-Error "CRITICAL: 02-ROLE_INGESTION.ps1 failed prerequesite checks or returned an error."
-  exit
+$ModuleCheckErrors = [int] $script:Stats.Errors - $ErrorsBeforeModuleChecks
+if ($null -eq $ImportModules -or
+    -not $ImportModules.PrereqPassed -or
+    $ImportModules.Errors -gt 0 -or
+    $ModuleCheckErrors -gt 0) {
+    Add-LogEntry 'ERROR' 'Prerequisite checks failed; stopping before role ingestion.'
+    Write-Host "Prerequisite checks failed. See log: $LogFile" -ForegroundColor Red
+    exit 1
 }
 
-Write-Host "`n`nRole Ingestion completed.`n" -ForegroundColor DarkGray
+$script:Stats['PrereqPassed'] = [bool] $ImportModules.PrereqPassed
+$script:Stats['NumofChecks'] = [int] $ImportModules.NumofChecks
+Write-Host "`nPrerequisite checks completed.`n" -ForegroundColor DarkGray
 
-$ADDTOTALS = Calc-Stats -StepStats $IngestRoles -StepName 'Ingest-Roles' -Stats $Stats
-
-#-----------------------------------------------------------
-
-# --- STEP 3: SHARE GROUP CREATION ---
-
-$ShareGroup = Share-Group -Now $Now -LogFile $LogFile -InitialDirectory $InitialDirectory
-
-If ($ShareGroup."Valid-CSV"[1] -eq $false -or $ShareGroup.Errors -gt 0)
-{
-  Add-LogEntry "ERROR" "03-SHARE_GROUPS.ps1 failed prerequesite checks or returned an error."
-  Write-Host "`n`n############### `n### SUMMARY ###`n###############`n`n"
-  Calc-Stats -StepStats $ShareGroup -StepName 'Share-Group'
-  Write-Error "CRITICAL: 03-SHARE_GROUPS.ps1 failed prerequesite checks or returned an error."
-  exit
+try {
+    $ErrorsBeforeRoleIngestion = [int] $script:Stats.Errors
+    $IngestRoles = Invoke-RoleIngestion `
+        -Environment $Environment `
+        -CSV $CSV `
+        -LogFile $LogFile `
+        -InitialDirectory $InitialDirectory
+}
+catch {
+    Add-LogEntry 'ERROR' "Role ingestion failed: $($_.Exception.Message)"
+    Write-Host "Role ingestion failed. See log: $LogFile" -ForegroundColor Red
+    exit 1
 }
 
-Write-Host "`n`nShare Group(s) creation completed.`n" -ForegroundColor DarkGray
+$RoleIngestionErrors = [int] $script:Stats.Errors - $ErrorsBeforeRoleIngestion
+$RoleCsvStatus = @($IngestRoles.'Valid-CSV')
+if ($null -eq $IngestRoles -or
+    $RoleCsvStatus.Count -lt 1 -or
+    -not $RoleCsvStatus[0] -or
+    $IngestRoles.Errors -gt 0 -or
+    $RoleIngestionErrors -gt 0) {
+    Add-LogEntry 'ERROR' 'Role ingestion did not complete successfully.'
+    Write-Host "Role ingestion did not complete successfully. See log: $LogFile" -ForegroundColor Red
+    exit 1
+}
 
-$ADDTOTALS = Calc-Stats -StepStats $ShareGroup -StepName 'Share-Group' -Stats $Stats
+$script:Stats['Valid-CSV'][0] = [bool] $RoleCsvStatus[0]
+Add-LogEntry 'INFO' 'Role ingestion completed successfully.'
 
-#-----------------------------------------------------------
+$RunStats = $script:Stats
+Write-Host "`nRun summary" -ForegroundColor Yellow
+Write-Host "Prerequisite checks passed: $($RunStats.PrereqPassed)"
+Write-Host "Prerequisite checks run:    $($RunStats.NumofChecks)"
+Write-Host "Role CSV accepted:          $($RunStats['Valid-CSV'][0])"
+Write-Host "Errors logged:              $($RunStats.Errors)"
+Write-Host "Warnings logged:            $($RunStats.Warnings)"
 
-# --- STEP 4: FOLDER CREATION ---
-
-Write-Host "$Template for folder creation"
-
-Add-LogEntry "INFO" "main.ps1 has successfully completed."
+Add-LogEntry 'INFO' 'main.ps1 completed.'
