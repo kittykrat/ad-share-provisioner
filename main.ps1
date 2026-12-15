@@ -63,6 +63,10 @@ function Invoke-RoleIngestion {
 # START SCRIPT
 #-----------------------------------------------------------
 
+#-----------------------------------------------------------
+# 01-IMPORT_MODULES.ps1 checks
+#-----------------------------------------------------------
+
 try {
     $ErrorsBeforeModuleChecks = [int] $script:Stats.Errors
     $ImportModules = Invoke-ModuleChecks -LogFile $LogFile
@@ -86,6 +90,10 @@ if ($null -eq $ImportModules -or
 $script:Stats['PrereqPassed'] = [bool] $ImportModules.PrereqPassed
 $script:Stats['NumofChecks'] = [int] $ImportModules.NumofChecks
 Write-Host "`nPrerequisite checks completed.`n" -ForegroundColor DarkGray
+
+#-----------------------------------------------------------
+# 02-ROLE_INGESTION.ps1 checks
+#-----------------------------------------------------------
 
 try {
     $ErrorsBeforeRoleIngestion = [int] $script:Stats.Errors
@@ -115,6 +123,43 @@ if ($null -eq $IngestRoles -or
 
 $script:Stats['Valid-CSV'][0] = [bool] $RoleCsvStatus[0]
 Add-LogEntry 'INFO' 'Role ingestion completed successfully.'
+
+#-----------------------------------------------------------
+# 03-SHARE_GROUPS.ps1 checks
+#-----------------------------------------------------------
+
+try {
+    $ErrorsBeforeShareGroup = [int] $script:Stats.Errors
+    $ShareGroup = Invoke-ShareGroup `
+        -Environment $Environment `
+        -CSV $CSV `
+        -LogFile $LogFile `
+        -InitialDirectory $InitialDirectory
+}
+catch {
+    Add-LogEntry 'ERROR' "Share Group creation failed: $($_.Exception.Message)"
+    Write-Host "Share Group creation failed. See log: $LogFile" -ForegroundColor Red
+    exit 1
+}
+
+$ShareGroupErrors = [int] $script:Stats.Errors - $ErrorsBeforeShareGroup
+$ShareCsvStatus = @($ShareGroup.'Valid-CSV')
+if ($null -eq $ShareGroup -or
+    $ShareCsvStatus.Count -lt 1 -or
+    -not $ShareCsvStatus[1] -or
+    $ShareGroup.Errors -gt 0 -or
+    $ShareGroupErrors -gt 0) {
+    Add-LogEntry 'ERROR' 'Share Group creation did not complete successfully.'
+    Write-Host "Share Group creation did not complete successfully. See log: $LogFile" -ForegroundColor Red
+    exit 1
+}
+
+$script:Stats['Valid-CSV'][1] = [bool] $ShareCsvStatus[1]
+Add-LogEntry 'INFO' 'Share Group creation completed successfully.'
+
+#-----------------------------------------------------------
+# 04-CREATE_FOLDER.ps1 checks
+#-----------------------------------------------------------
 
 $RunStats = $script:Stats
 Write-Host "`nRun summary" -ForegroundColor Yellow
