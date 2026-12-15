@@ -12,21 +12,37 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
-    [ValidateSet('TEST', 'STAGING', 'PRODUCTION')]
-    [string] $Environment,
-
-    [string] $CSV
+    [string] $LogFile
+    [string] $InitialDirectory
 )
 
 #-----------------------------------------------------------
 # INITIALIZATION & DECLARATIVES
 #-----------------------------------------------------------
 
+$Stats = [ordered]@{"Valid-CSV"=@($true,$false); "Errors"=0; "Warnings"=0}
+$GroupCount = [ordered]@{"Role-Created"=0}
+$Domain=$env:USERDOMAIN
+$group=$null
+$groups=$null
+$ValidCSV=$null
+$groupsmembers=$null
+$Now=$null
+$grouppath=$null
+$memberSamAccountName=$null
+$GroupExists=$null
+$groupProps=$null
+$grouppath= "OU=Groups,OU="? # Need example OU to put here...
+.
 
 #-----------------------------------------------------------
 # FUNCTIONS
 #-----------------------------------------------------------
 
+Function Get-FileName($InitialDirectory)
+{
 
+
+
+}
 
