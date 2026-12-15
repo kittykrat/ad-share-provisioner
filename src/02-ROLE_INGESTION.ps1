@@ -1,255 +1,261 @@
 #-----------------------------------------------------------
 # Author:       : kittykrat
 # FileName      : 02-ROLE_INGESTION.ps1
-# Version       : 1.0
+# Version       : 1.1
 # Revision      : 
-# Created       : 2026-12-11
+# Created       : 2026-12-15
 # Description   : 
 #               :
 # Remarks       : 
 # Syntax        : 
 #-----------------------------------------------------------
-#requires -Modules ActiveDirectory
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-  [Parameter(
-  Mandatory,
-  HelpMEssage = "Please choose an environment. Allowed entries: 'TEST', 'STAGING', 'PRODUCTION'"
-  )][ValidateSet("TEST", "STAGING", "PRODUCTION")][String] $Environment,
-  [Switch] $Users,
-  [Switch] $Admins,
-  [Switch] $Apps,
-  [String] $CSV,
-  [String] $LogFile,
-  [String] $InitialDirectory
+    [Parameter(Mandatory)]
+    [ValidateSet('TEST', 'STAGING', 'PRODUCTION')]
+    [string] $Environment,
+
+    [switch] $Admins,
+
+    [string] $CSV,
+    [Parameter(Mandatory)]
+    [string] $LogFile,
+
+    [Parameter(Mandatory)]
+    [string] $InitialDirectory
 )
 
 #-----------------------------------------------------------
 # INITIALIZATION & DECLARATIVES
 #-----------------------------------------------------------
 
-$ErrorActionPreference = "Stop"
-$Stats = [ordered]@{"Valid-CSV"=@($false,$false); "Errors"=0; "Warnings"=0;}
-$Domain = $env:USERDOMAIN
+$ErrorActionPreference = 'Stop'
+$Stats = [ordered]@{
+    'Valid-CSV' = @($false, $false)
+    Errors      = 0
+    Warnings    = 0
+}
 
 #-----------------------------------------------------------
 # FUNCTIONS
 #-----------------------------------------------------------
 
-Function CountDown($waitMinutes)
-{
-  $startTime = get=date
-  $endTime = $startTime.addMinutes($waitMinutes)
-  $timeSpan = new-timespan $startTime $endTime
+Function Get-RoleCsvPath {
+    param([string] $StartDirectory)
 
-  write-host "`nWaiting for Group Replication: $waitMinutes minutes..." -backgroundcolor black -foregroundcolor DarkCyan
-  while ($timeSpan -gt 0) {
-    $timeSpan = new-timespan $(get-date) $endTime
-    write-host "`r".padright(40," ") #-nonewline
-    write-host $([string]::Format("`rTime Remaining: {0:d2}:{1:d2}:{2:d2}", `
-      $timeSpan.hours, `
-      $timeSpan.minutes, `
-      $timeSpan.seconds)) `
-      -nonewline -background black -foregroundcolor DarkCyan
-    sleep 1
-  }
-  write-host ""
-}
+    Add-Type -AssemblyName System.Windows.Forms
 
-Function Get-FileName($InitialDirectory)
-{
-  [System.Reflection.Assembly]::LoadWithPartialName("System.windows.forms") | Out-Null
-  $OpenFileDialog = New-Object System.Windows.Forms.OpenFileDialog
-  $OpenFileDialog.InitialDirectory = $InitialDirectory
-  $OpenFileDialog.Filter = "CSV (*.csv)| *.csv"
-  $OpenFileDialog.ShowDialog() | Out-Null
-  $OpenFileDialog.Filename
-}
+    $Dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $Dialog.InitialDirectory = $StartDirectory
+    $Dialog.Filter = 'CSV files (*.csv)|*.csv'
+    $Dialog.Title = 'Select the roles CSV'
 
-Function ImportCSV($CSVPath)
-{
-  Try
-  {
-    $ADRoles = Import-CSV $CSVPath
-    $NumberOfRoles = $ADRoles.Count
-    $Sample = $ADRoles[0]
-    $Stats["Valid-CSV"][0] += $true
-    $Confirmation = Read-Host "`nLooks like that CSV file contains $NumberOfRoles roles in the following format:`n`n$Sample`n`nAre you sure you want to proceed? YES/NO"
-  }
-  Catch
-  {
-    $ErrorMessage = $_.Exception.Message
-    Add-LogEntry "ERROR" "An error occurred while importing the CSV file : $ErrorMessage"
-    Write-Host "An error occurred while importing the CSV file : $ErrorMessage"
-    $Stats["Valid-CSV"] += $false
-    exit
-  }
-
-  If ($Confirmation -ne 'YES')
-  {
-    Add-LogEntry "INFO" "User aborted the execution of the script."
-    $Stats["Valid-CSV"] =+ $false
-    exit
-  }
-return $ADRoles
-}
-
-Function ImportRoles {
-  #
-  # create array to hold the roles created this run
-  #
-  $CreatedRole = @()
-  $CreatedRoleNote = @()
-  $CreatedRoleMembers = @()
-
-  ForEach($Role in $ADRoles) {
-
-    # Get Name and Path from the source file
-    $RoleName = $Role.role
-    $RoleNote = $Role.notes
-    $Members = $Role.members.Split(";")
-
-    # Display the name and notes of the new Application Role
-    Write-Host -Foregroundcolor Yellow "Creating Shared Mailbox $RoleName"
-    Add-LogEntry "INFO" "Creating Shared Mailbox $RoleName"
-    Try
-    {
-      # Check if the group already exists
-      $GroupExists = Get-DistributionGroup -id $RoleName -ErrorAction Stop
-      Write-Host -Foregroundcolor Red "$RoleName already exists ...skipping !`n"
-      Add-LogEntry "INFO" "$RoleName already exists. Skipping."
-    }
-    Catch
-    {
-      Try
-      {
-        If ($Admins) 
-        {
-          $OU = "OU=Administration,OU=Roles,DC=$Domain,DC=example,DC=com"
+    try {
+        if ($Dialog.ShowDialog() -eq
+            [System.Windows.Forms.DialogResult]::OK) {
+            return $Dialog.FileName
         }
-        Else
-        {
-          $OU = "OU=User,OU=Roles,DC=$Domain,DC=example,DC=com"
+
+        return $null
+    }
+    finally {
+        $Dialog.Dispose()
+    }
+}
+
+Add-LogEntry 'INFO' "Starting role ingestion for environment $Environment."
+Write-Host "Starting role ingestion for environment $Environment." -ForegroundColor DarkGreen
+
+if ([string]::IsNullOrWhiteSpace($CSV)) {
+    $CSV = Get-RoleCsvPath -StartDirectory $InitialDirectory
+}
+
+if ([string]::IsNullOrWhiteSpace($CSV)) {
+    Add-LogEntry 'INFO' 'No CSV was selected; role ingestion was cancelled.'
+    return
+}
+
+if (-not (Test-Path -LiteralPath $CSV -PathType Leaf)) {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' "CSV file does not exist: $CSV"
+    return
+}
+
+try {
+    $Roles = @(Import-Csv -LiteralPath $CSV -ErrorAction Stop)
+}
+catch {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' "Could not import CSV '$CSV': $($_.Exception.Message)"
+    return
+}
+
+if ($Roles.Count -eq 0) {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' 'The CSV has no role rows.'
+    return
+}
+
+$RequiredColumns = @('role', 'notes', 'members')
+$ActualColumns = @($Roles[0].PSObject.Properties.Name)
+$MissingColumns = @(
+    $RequiredColumns | Where-Object { $ActualColumns -notcontains $_ }
+)
+
+if ($MissingColumns.Count -gt 0) {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' "CSV is missing required columns: $($MissingColumns -join ', ')"
+    return
+}
+
+$InvalidRows = @(
+    $Roles | Where-Object { [string]::IsNullOrWhiteSpace($_.role) }
+)
+
+if ($InvalidRows.Count -gt 0) {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' 'Every CSV row must have a role value.'
+    return
+}
+
+$DuplicateNames = @(
+    $Roles |
+        Group-Object { $_.role.Trim() } |
+        Where-Object Count -gt 1
+)
+
+if ($DuplicateNames.Count -gt 0) {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' "CSV contains duplicate role names: $($DuplicateNames.Name -join ', ')"
+    return
+}
+
+Write-Host "Found $($Roles.Count) roles in $CSV."
+$Sample = $Roles[0]
+$Confirmation = Read-Host "`nThe roles are present in the following format:`n`n$Sample`n`nAre you sure you want to proceed? YES/NO"
+
+if ($Confirmation -ine 'YES') {
+    Add-LogEntry 'INFO' 'User cancelled role ingestion.'
+    Write-Host 'User cancelled role ingestion.' -ForegroundColor DarkGray
+    return
+}
+
+$Stats['Valid-CSV'][0] = $true
+
+try {
+    Import-Module ActiveDirectory -ErrorAction Stop
+    $Domain = Get-ADDomain -ErrorAction Stop
+
+    if ($Admins) {
+        $OU = "OU=Administration,OU=Roles,$($Domain.DistinguishedName)"
+    }
+    else {
+        $OU = "OU=User,OU=Roles,$($Domain.DistinguishedName)"
+    }
+
+    Get-ADOrganizationalUnit -Identity $OU -ErrorAction Stop | Out-Null
+}
+catch {
+    $Stats.Errors++
+    Add-LogEntry 'ERROR' "Could not verify the target OU '$OU': $($_.Exception.Message)"
+    return
+}
+
+foreach ($Role in $Roles) {
+    $RoleName = $Role.role.Trim()
+    $RoleNotes = $Role.notes
+    $Members = @()
+
+    Write-Host "`nChecking whether [$RoleName] group already exists..." -ForegroundColor Cyan
+    Add-LogEntry 'INFO' "Checking whether '$RoleName' already exists..."
+
+    if (-not [string]::IsNullOrWhiteSpace($Role.members)) {
+        $Members = @(
+            $Role.members -split ';' |
+                ForEach-Object { $_.Trim() } |
+                Where-Object { $_ }
+        )
+    }
+
+    try {
+        try {
+            Get-DistributionGroup -Identity $RoleName -ErrorAction Stop |
+                Out-Null
+
+            $GroupExists = $true
         }
-        # Create Mail Enabled Security Group
-        New-DistributionGroup -Name $RoleName `
-        -Alias $RoleName `
-        -Type security `
-        -OrganizationalUnit $OU `
-        -Notes $RoleNote
-        $CreatedRole+=$RoleName
-        $CreatedRoleNote+=$RoleNote
-        $CreatedRoleMembers+=$Members
+        catch [Microsoft.Exchange.Configuration.Tasks.ManagementObjectNotFoundException] {
+            Add-LogEntry 'WARNING' "Group '$RoleName' has not been created yet."
+        }
+        If ($GroupExists) {
+            Add-LogEntry 'WARNING' "Group '$RoleName' already exists; skipping it."
+            $Stats.Warnings++
+            continue
+        }
 
-        Write-Host -Foregroundcolor Yellow "$RoleName Mail Enabled Security Group Created!`n"
-        Add-LogEntry "INFO" "$RoleName mail Enabled Security Group Created."
-      }
-      Catch
-      {
-        $Message = "An error has occurred while creating Mail Enabled Secuirty Group $Rolename."
-        $ErrorMessage = $_.Exception.MEssage
-        Write-Host -Foregroundcolor Red "$Message : $ErrorMessage"
-        Add-LogEntry "ERROR" "$Message : $ErrorMessage"
-      }
+        $NewGroup = New-DistributionGroup `
+            -Name $RoleName `
+            -Alias $RoleName `
+            -Type Security `
+            -OrganizationalUnit $OU `
+            -ErrorAction Stop
+        Write-Host "[$RoleName] Waiting for 15 seconds for the group to replicate on the DC..." -ForegroundColor DarkCyan
+        Start-Sleep -Seconds 15
+
+        Write-Host "[$RoleName] Creating Role..."
+
+        $Deadline = (Get-Date).AddSeconds(60)
+        $VisibleGroup = $null
+
+        do {
+            $VisibleGroup = Get-DistributionGroup `
+              -Identity $NewGroup.Identity `
+              -ErrorAction SilentlyContinue
+
+              If ($VisibleGroup) {
+                break
+              }
+
+              Start-Sleep -Seconds 2
+            } while ((Get-Date) -lt $Deadline)
+
+            If (-not $VisibleGroup) {
+              throw "Group '$RoleName' did not become visible in 60 seconds.
+            }
+
+        Set-DistributionGroup `
+            -Identity $NewGroup.Identity `
+            -HiddenFromAddressListsEnabled $true `
+            -ErrorAction Stop
+
+        Set-ADObject `
+            -Identity $NewGroup.DistinguishedName `
+            -ProtectedFromAccidentalDeletion $true `
+            -ErrorAction Stop
+
+        if (-not [string]::IsNullOrWhiteSpace($RoleNotes)) {
+            Set-ADGroup `
+                -Identity $NewGroup.DistinguishedName `
+                -Description $RoleNotes `
+                -ErrorAction Stop
+        }
+
+        foreach ($Member in $Members) {
+            Add-ADGroupMember `
+                -Identity $NewGroup.DistinguishedName `
+                -Members $Member `
+                -ErrorAction Stop
+        }
+
+        Add-LogEntry 'INFO' "Created group '$RoleName' and processed $($Members.Count) member(s)."
+        Write-Host "Created $RoleName" -ForegroundColor Green
     }
-    Sleep(15)
-    If ($Members -ne "") {
-      ForEach ($Member in $Members) {
-      Try
-      {
-        Get-ADGroup -filter 'name -eq $RoleName' | Add-ADGroupMember -Members $Member
-        Add-LogEntry "INFO" "$Member added to $RoleName."
-      }
-      Catch
-      {
-        $Message = "An error has occurred while attempting to add $Member to $RoleName."
-        $ErrorMessage = $_.Exception.MEssage
-        Write-Host -Foregroundcolor Red "$Message : $ErrorMessage"
-        Add-LogEntry "ERROR" "$Message : $ErrorMessage"
-      }
+    catch {
+        $Stats.Errors++
+        Add-LogEntry 'ERROR' "Failed to provision '$RoleName': $($_.Exception.Message)"
+        Write-Host "Failed to provision $RoleName; see the log." -ForegroundColor Red
     }
-  }
 }
 
-#
-# Wait 15 seconds for group to be available on the DC
-#
-
-Countdown .25
-
-#
-# Hide the groups from the Global Address List
-#
-ForEach($RoleName in $CreatedRole) {
-  Try
-  {
-    Get-ADGroup -filter 'name -eq $RoleName' | Set-ADObject -ProtectedFromAccidentalDeletion $True
-    Set-DistributionGroup $RoleName -HiddenFromAddressListsEnabled $true
-    Write-Host -Foregroundcolor Yellow "$RoleName hidden from the Global address list !`n"
-    Add-LogEntry "INFO" "$RoleName hidden from the Global Address list."
-  }
-  Catch
-  {
-    $Message = "An error has occurred while attempting to hide $RoleName from the Global Address List."
-    $ErrorMessage = $_.Exception.Message
-    Write-Host -Foregroundcolor Red $Message
-    Add-LogEntry "ERROR" "$Message : $ErrorMessage"
-  }
-}
-
-#
-# Update the Group description
-#
-$Count=0
-ForEach($RoleName in $CreatedRole) {
-    Try
-    {
-      Get-ADGroup -filter 'name -eq $RoleName' | Set-ADGroup -Description $CreatedRoleNote[$Count]
-      Write-Host -Foregroundcolor Yellow "$RoleName description updated"
-      Add-LogEntry "INFO" "$RoleName description updated."
-      $Count++
-    }
-    Catch
-    {
-      $Message = "An error has occurred while attempting to update the description for $RoleName."
-      $ErrorMessage = $_.Exception.Message
-      Add-LogEntry "ERROR" "$Message : $ErrorMessage"
-      Write-Host -Foregroundcolor Red $Message
-    }
-  }
-}
-
-#-----------------------------------------------------------
-# Script Begins
-#-----------------------------------------------------------
-
-# Add run to LogFile and add first message
-Add-Content -Path $Logfile -Value "$(Get-TimeStamp) INFO: User $env:Username running 02-ROLE_INGESTION.ps1 from $env:computername"
-
-If ($CSV -and (Test-Path $CSV)) {
-  $ADRoles = ImportCSV $CSV
-  Add-LogEntry "INFO" "Working with $CSV."
-  $Stats["Valid-CSV"] += $true
-}
-Else
-{
-  Write-Host "No valid CSV was specified. Please select a valid CSV"
-  If ($ValidCSV = Get-FileName($PSScriptROot)) 
-  {
-    $ADRoles = ImportCSV $ValidCSV
-    Add-Content -Path $Logfile -Value "$(Get-TimeStamp) INFO: Working with $ValidCSV."
-
-  }
-  Else
-  {
-    Add-Content -Path $Logfile -Value "$(Get-TimeStamp) ERROR: No valid CSV was presented. Exiting."
-    Write-Host "ERROR: No valid CSV was presented. Exiting."
-    exit
-  }
-}
-
-ImportRoles
-
-Add-LogEntry "INFO" "02-ROLE_INGESTION.ps1 has successfully completed."
-Add-Content -Path $LogFile -Value "----------------------------------------------------------------------------------------------"
+Add-LogEntry 'INFO' "Role ingestion finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
