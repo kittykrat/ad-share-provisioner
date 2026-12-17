@@ -83,8 +83,10 @@ Function Test-ShareProvisionRequest
     If (Test-Path -LiteralPath $DestinationPath) {
         throw "Destination already exists: $DestinationPath"
     }
-    return $DestinationPath
-    return $TemplatePath
+    return [pscustomobject]@{
+        DestinationPath = $DestinationPath
+        TemplatePath    = $TemplatePath
+    }
 }
 
 # Create the root directory
@@ -127,9 +129,9 @@ Function Test-ShareDirectoryAcl
 # Coordinate the complete workflow
 Function Invoke-ShareProvisioning
 {
-    Test-ShareProvisionRequest
-    New-ShareDirectory -DestinationPath $DestinationPath
-    Copy-ShareTemplate -TemplatePath $TemplatePath -DestinationPath $DestinationPath
+    $request = Test-ShareProvisionRequest
+    New-ShareDirectory -DestinationPath $request.DestinationPath
+    Copy-ShareTemplate -TemplatePath $request.TemplatePath -DestinationPath $request.DestinationPath
     Write-Host "Folder created successfully: $DestinationPath"
 }
 
