@@ -76,12 +76,12 @@ Function Invoke-ShareGroup {
 Function Invoke-CreateFolder {
     param(
         [Parameter(Mandatory)][string] $LogFile,
-        [Parameter(Mandatory)][object[]] $ShareGroup
+        [Parameter(Mandatory)][object[]] $ShareGroups
     )
 
     . "$PSScriptRoot\src\04-CREATE_FOLDER.ps1" `
         -LogFile $LogFile `
-        -Sharegroup $Sharegroup
+        -Sharegroups $Sharegroups
     return $Stats
 }
 
@@ -173,7 +173,6 @@ Add-LogEntry 'INFO' 'Role ingestion completed successfully.'
 try {
     $ErrorsBeforeShareGroup = [int] $script:Stats.Errors
     $ShareGroup = Invoke-ShareGroup `
-        -Environment $Environment `
         -CSV $CSV `
         -LogFile $LogFile `
         -InitialDirectory $InitialDirectory
@@ -207,7 +206,7 @@ try {
     $ErrorsBeforeFolderCreation = [int] $script:Stats.Errors
     $CreateFolder = Invoke-CreateFolder `
         -LogFile $LogFile `
-        -Sharegroup $Sharegroup.Sharegroups
+        -Sharegroups $Sharegroups.Sharegroups
 }
 catch {
     Add-LogEntry 'ERROR' "Folder creation failed: $($_.Exception.Message)"
