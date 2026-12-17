@@ -39,13 +39,64 @@ $Config = @{
 # Function that would validate paths, names, groups, and templates
 Function Test-ShareProvisionRequest
 {
+    # Display available templates
+
+    Write-Host "Available Templates:"
+
+    $Config.Templates.Keys | Sort-Object | ForEach-Object {
+        Write-Host "- $_"
+    }
+
+    # Select template
+    $TemplateName = Read-Host "Select a template"
+
+    If (-not $Config.Templates.ContainsKey($TemplateName)) {
+        throw "Invalid template selected."
+    }
+
+    # Build paths
+    $TemplatePath = $Config.Templates[$TemplateName]
+
+    #Enter custom folder name
+    $FolderName = Read-Host "Enter the new folder name"
+
+    $DestinationPath = Join-Path -Path $Config.ShareRoot -ChildPath $FolderName
+
+    # Validate folder name
+
+    If (
+        [string]::IsNullOrWhiteSpace($FolderName) -or
+        $FolderName -in @(".", "..") -or
+        $FolderName -match '[\\/:*?<>|]' -or
+        $FolderName.EndsWith('.') -or
+        $FolderName.EndsWith(' ')
+    ) {
+        throw "Invalid folder name"
+    }
+
+    # Validate template
+    If (-not(Test-Path -LiteralPath $TemplatePath -PathType Container)) {
+        throw "Template directory does not exist: $TemplatePath"
+    }
+
+    # Prevent accidental reuse
+    If (Test-Path -LiteralPath $DestinationPath) {
+        throw "Destination already exists: $DestinationPath"
+    }
 
 }
 
 # Create the root directory
-Function New-ShareDirectory
+Function New-ShareDirectory($DestinationPath)
 {
+    New-Item `
+        -Path $DestinationPath `
+        -ItemType Directory `
+        -ErrorAction Stop | Out-Null
 
+    If (-not (Test-Path -LiteralPath $DestinationPath -PathType Container)) {
+        throw "Destination directory does not exist: $DestinationPath"
+    }
 }
 
 # Configure inheritance and NTFS permissions
@@ -75,7 +126,10 @@ Function Test-ShareDirectoryAcl
 # Coordinate the complete workflow
 Function Invoke-ShareProvisioning
 {
-
+    Test-ShareProvisionRequest
+    New-ShareDirectory -DestinationPath $DestinationPath
+    Copy-ShareTemplate -TemplatePath $TemplatePath -DestinationPath $DestinationPath
+    Write-Host "Folder created successfully: $DestinationPath"
 }
 
 #-----------------------------------------------------------
