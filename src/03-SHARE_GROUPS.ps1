@@ -125,12 +125,12 @@ $DuplicateNames = @(
 
 if ($DuplicateNames.Count -gt 0) {
     $Stats.Errors++
-    Add-LogEntry 'ERROR' "CSV contains duplicate role names: $($DuplicateNames.Name -join ', ')"
+    Add-LogEntry 'ERROR' "CSV contains duplicate share-group names: $($DuplicateNames.Name -join ', ')"
     return
 }
 
-Write-Host "Found $($Roles.Count) groups in $CSV."
-$Sample = $Roles[0]
+Write-Host "Found $($ShareGroups.Count) groups in $CSV."
+$Sample = $ShareGroups[0]
 $Confirmation = Read-Host "`nThe groups are present in the following format:`n`n$Sample`n`nAre you sure you want to proceed? YES/NO"
 
 if ($Confirmation -ine 'YES') {
@@ -145,7 +145,7 @@ try {
     Import-Module ActiveDirectory -ErrorAction Stop
     $Domain = Get-ADDomain -ErrorAction Stop
 
-    $OU = "OU=User,OU=Roles,$($Domain.DistinguishedName)"
+    $OU = "OU=Groups,OU=File_Shares,OU=Applications,$($Domain.DistinguishedName)"
     
     Get-ADOrganizationalUnit -Identity $OU -ErrorAction Stop | Out-Null
 }
@@ -155,100 +155,122 @@ catch {
     return
 }
 
-foreach ($Role in $Roles) {
-    $RoleName = $Role.role.Trim()
-    $RoleNotes = $Role.notes
-    $Members = @()
+$ShareGroupsByName = @{}
 
-    Write-Host "`nChecking whether [$RoleName] group already exists..." -ForegroundColor Cyan
-    Add-LogEntry 'INFO' "Checking whether '$RoleName' already exists..."
+foreach ($ShareGroup in $ShareGroups) {
+    $GroupName = ([string] $ShareGroup.name).Trim()
 
-    if (-not [string]::IsNullOrWhiteSpace($Role.members)) {
-        $Members = @(
-            $Role.members -split ';' |
-                ForEach-Object { $_.Trim() } |
-                Where-Object { $_ }
-        )
+    If ([string]::IsNullOrWhiteSpace($GroupName)) {
+        $Stats.Errors++
+        Add-LogEntry 'ERROR' 'Skipping a CSV row with a blank name.'
+        continue
     }
 
     try {
-        try {
-            Get-DistributionGroup -Identity $RoleName -ErrorAction Stop |
-                Out-Null
+        $Existing = @(
+            Get-ADGroup `
+                -Filter { SamAccountName -eq $GroupName } `
+                -SearchBase $OU `
+                -ErrorAction Stop
+        )
 
-            $GroupExists = $true
+        If ($Existing.Count -gt 1) {
+            throw "More than one group matched '$GroupName' in '$OU'."
         }
-        catch [Microsoft.Exchange.Configuration.Tasks.ManagementObjectNotFoundException] {
-            Add-LogEntry 'WARNING' "Group '$RoleName' has not been created yet."
-        }
-        If ($GroupExists) {
-            Add-LogEntry 'WARNING' "Group '$RoleName' already exists; skipping it."
+        If ($Existing.Count -eq 1) {
+            $ExistingGroup = $Existing[0]
             $Stats.Warnings++
-            continue
+            Write-Host "`n[$GroupName] Already exists; will process its memberships." `
+                -foregroundcolor Yellow
         }
-
-        $NewGroup = New-DistributionGroup `
-            -Name $RoleName `
-            -Alias $RoleName `
-            -Type Security `
-            -OrganizationalUnit $OU `
-            -ErrorAction Stop
-        Write-Host "[$RoleName] Waiting for 15 seconds for the group to replicate on the DC..." -ForegroundColor DarkCyan
-        Start-Sleep -Seconds 15
-
-        Write-Host "[$RoleName] Creating Role..."
-
-        $Deadline = (Get-Date).AddSeconds(60)
-        $VisibleGroup = $null
-
-        do {
-            $VisibleGroup = Get-DistributionGroup `
-              -Identity $NewGroup.Identity `
-              -ErrorAction SilentlyContinue
-
-              If ($VisibleGroup) {
-                break
-              }
-
-              Start-Sleep -Seconds 2
-            } while ((Get-Date) -lt $Deadline)
-
-            If (-not $VisibleGroup) {
-              throw "Group '$RoleName' did not become visible in 60 seconds.
-            }
-
-        Set-DistributionGroup `
-            -Identity $NewGroup.Identity `
-            -HiddenFromAddressListsEnabled $true `
-            -ErrorAction Stop
+        Else {
+            $Parameters = @{
+                Name            = $GroupName
+                SamAccountName  = $GroupName
+                GroupScope      = 'Universal'
+                GroupCategory   = 'Security'
+                Path            = $OU
+                PassThru        = $true
+                ErrorAction     = 'Stop'
+        }
+        If (-not [string]::IsNullOrWhiteSpace($ShareGroup.description)) {
+            $Parameters.Description = $ShareGroup.description
+        }
+        Write-Host "`n[$GroupName] Creating universal security group..." `
+            -ForegroundColor Cyan
+        $ExistingGroup = New-ADGroup @Parameters
 
         Set-ADObject `
-            -Identity $NewGroup.DistinguishedName `
+            -Identity $ExistingGroup.DistinguishedName `
             -ProtectedFromAccidentalDeletion $true `
             -ErrorAction Stop
-
-        if (-not [string]::IsNullOrWhiteSpace($RoleNotes)) {
-            Set-ADGroup `
-                -Identity $NewGroup.DistinguishedName `
-                -Description $RoleNotes `
-                -ErrorAction Stop
-        }
-
-        foreach ($Member in $Members) {
-            Add-ADGroupMember `
-                -Identity $NewGroup.DistinguishedName `
-                -Members $Member `
-                -ErrorAction Stop
-        }
-
-        Add-LogEntry 'INFO' "Created group '$RoleName' and processed $($Members.Count) member(s)."
-        Write-Host "Created $RoleName" -ForegroundColor Green
+      }
+      $ShareGroupByName[$GroupName] = $ExistingGroup
     }
     catch {
         $Stats.Errors++
-        Add-LogEntry 'ERROR' "Failed to provision '$RoleName': $($_.Exception.Message)"
-        Write-Host "Failed to provision $RoleName; see the log." -ForegroundColor Red
+        Add-LogEntry 'ERROR' "Could not prepare '$GroupName': $($_.Exception.Message)"
+        Write-Host "[$GroupName] Failed; see the log." -ForegroundColor Red
     }
 }
 
+# Pass 2: Process both membership columns.
+ForEach ($ShareGroup in $ShareGroups) {
+    $GroupName = ([string] $ShareGroup.name).Trim()
+
+    If (-not $ShareGroupsByName.ContainsKey($GroupName)) {
+        continue
+    }
+
+    $ExistingGroup = $ShareGroupsByName[$GroupName]
+
+    # "members" are added to this share group.
+    If (-not [string]::IsNullOrWhiteSpace($ShareGroup.members)) {
+        foreach ($Member in $(Sharegroup.members -split ';')) {
+            $Member = $Member.Trim()
+            If (-not $Member) { continue }
+
+            $RoleMatches =@(
+                Get-ADGroup -Filter { Name -eq $Member } -ErrorAction Stop
+            )
+
+            If ($RoleMatches.Count -ne 1) {
+                throw "Expected on role group named '$Member'; found $($RoleMatches.Count)."
+            }
+            Add-ADGroupMember `
+                -Identity $ExistingGroup.DistinguishedName `
+                -Members $RoleMatches[0].DistinguishedName `
+                -ErrorAction Stop
+            Write-Host "Added role group '$Member' to share group '$GroupName'." -ForegroundColor Cyan
+    }
+}
+
+# "memberof" means this share group becomes a member of that other group.
+If (-not [string]::IsNullOrWhiteSpace($ShareGroup.memberof)) {
+    $ParentName = $ShareGroup.memberof.Trim()
+
+    try {
+        If ($ShareGroupsByName.ContainsKey($ParentName)) {
+            $ParentGroup = $ShareGroupsByName[$ParentName]
+        }
+        Else {
+            $ParentGroup = Get-ADGroup `
+                -Identity $ParentName
+                -ErrorAction Stop
+        }
+
+        Add-ADGroupMember `
+            -Identity $ParentGroup.DistinguishedName `
+            -Members $ExistingGroup.DistinguishedName `
+            -ErrorAction Stop
+
+        Write-Host "Added share group '$GroupName' to parent group '$ParentName'." -ForegroundColor Cyan
+
+    }
+    Catch {
+        $Stats.Errors++
+        Add-LogEntry 'ERROR' 'Could not add $GroupName' to '$ParentName': $($_.Exception.Message"
+    }
+  }
+}  
 Add-LogEntry 'INFO' "Role ingestion finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
