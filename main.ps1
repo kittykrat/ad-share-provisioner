@@ -206,7 +206,7 @@ try {
     $ErrorsBeforeFolderCreation = [int] $script:Stats.Errors
     $CreateFolder = Invoke-CreateFolder `
         -LogFile $LogFile `
-        -Sharegroups $Sharegroups.Sharegroups
+        -Sharegroups $Sharegroup.Sharegroups
 }
 catch {
     Add-LogEntry 'ERROR' "Folder creation failed: $($_.Exception.Message)"
