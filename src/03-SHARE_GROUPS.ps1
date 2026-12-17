@@ -47,6 +47,7 @@ Function Get-ShareCsvPath {
     try {
         If ($Dialog.ShowDialog() -eq
             [System.Windows.Forms.DiaglogResult]::OK) {
+            return $Dialog.FileName
         }
 
         return $null
@@ -75,7 +76,7 @@ if (-not (Test-Path -LiteralPath $CSV -PathType Leaf)) {
 }
 
 try {
-    $Roles = @(Import-Csv -LiteralPath $CSV -ErrorAction Stop)
+    $ShareGroups = @(Import-Csv -LiteralPath $CSV -ErrorAction Stop)
 }
 catch {
     $Stats.Errors++
@@ -83,9 +84,9 @@ catch {
     return
 }
 
-if ($Roles.Count -eq 0) {
+if ($ShareGroups.Count -eq 0) {
     $Stats.Errors++
-    Add-LogEntry 'ERROR' 'The CSV has no role rows.'
+    Add-LogEntry 'ERROR' 'The CSV has no share group rows.'
     return
 }
 
@@ -98,17 +99,22 @@ $MissingColumns = @(
 if ($MissingColumns.Count -gt 0) {
     $Stats.Errors++
     Add-LogEntry 'ERROR' "CSV is missing required columns: $($MissingColumns -join ', ')"
+    $CanContinue = $false
     return
 }
 
-$InvalidRows = @(
-    $Roles | Where-Object { [string]::IsNullOrWhiteSpace($_.role) }
-)
+If ($CanContinue) {
 
-if ($InvalidRows.Count -gt 0) {
-    $Stats.Errors++
-    Add-LogEntry 'ERROR' 'Every CSV row must have a role value.'
-    return
+    $RowsWithoutName @(
+        $ShareGroups | Where-Object { [string]::IsNullOrWhiteSpace($_.name) }
+    )
+
+    If ($RowsWithoutName.Count -gt 0) {
+        $Stats.Errors++
+        Add-LogEntry 'ERROR' 'Every CSV row must have a share-group name.'
+        $CanContinue = $false
+        return
+        }
 }
 
 $DuplicateNames = @(
