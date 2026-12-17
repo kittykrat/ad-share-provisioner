@@ -158,7 +158,16 @@ Function Invoke-ShareProvisioning
 {
     $request = Test-ShareProvisionRequest
     New-ShareDirectory -DestinationPath $request.DestinationPath
-    Set-ShareDirectoryAcl -DestinationPath $request.DestinationPath
+
+    $allUsersGroups = @(
+        $ShareGroups | Where-Object { $_.Name -like '*_ALL_USERS' }
+    )
+
+    If ($allUsersGroups.Count -ne 1) {
+        throw "Expected one group ending in 'ALL_USERS'; found $($allUsersGroups.Count)."
+    }
+    
+    Set-ShareDirectoryAcl -DestinationPath $request.DestinationPath -Groupsid $allUsersGroups[0].SID
     Copy-ShareTemplate -TemplatePath $request.TemplatePath -DestinationPath $request.DestinationPath
     Write-Host "Folder created successfully: $DestinationPath"
 }
