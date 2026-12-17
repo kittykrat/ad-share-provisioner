@@ -103,7 +103,7 @@ Function New-ShareDirectory($DestinationPath)
 }
 
 # Configure inheritance and NTFS permissions
-Function Set-ShareDirectoryAcl
+Function Set-ShareDirectoryAcl($DestinationPath)
 {
 
 }
@@ -131,6 +131,7 @@ Function Invoke-ShareProvisioning
 {
     $request = Test-ShareProvisionRequest
     New-ShareDirectory -DestinationPath $request.DestinationPath
+    Set-ShareDirectoryAcl -DestinationPath $request.DestinationPath
     Copy-ShareTemplate -TemplatePath $request.TemplatePath -DestinationPath $request.DestinationPath
     Write-Host "Folder created successfully: $DestinationPath"
 }
