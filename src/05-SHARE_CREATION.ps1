@@ -20,6 +20,10 @@ param(
 # INITIALIZATION & DECLARATIVES
 #-----------------------------------------------------------
 
+$ErrorActionPreference = "Stop"
+$Stats = [ordered]@{"Errors"=0; "Warnings"=0}
+$Domain=$env:USERDOMAIN
+
 #-----------------------------------------------------------
 # FUNCTIONS
 #-----------------------------------------------------------
@@ -27,3 +31,9 @@ param(
 #-----------------------------------------------------------
 # SCRIPT BEGINS
 #-----------------------------------------------------------
+
+Add-LogEntry 'INFO' "Starting share creation for environment $Environment.`n"
+Write-Host "`nStarting share creation for environment $Environment." -ForegroundColor DarkGreen
+
+
+Add-LogEntry 'INFO' "Share creation finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
