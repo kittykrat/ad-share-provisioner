@@ -160,7 +160,7 @@ Function Set-ChildDirectoryAcl
     $folderName = Split-Path -Path $Path -Leaf
     $folderName = $folderName -replace '\s+', '_'
 
-    If ([string]::IsNullOrWhiteSapce($folderName)) {
+    If ([string]::IsNullOrWhiteSpace($folderName)) {
         throw "Could not determine folder name from path '$Path'."
     }
 
@@ -192,6 +192,7 @@ Function Set-ChildDirectoryAcl
             [System.Security.AccessControl.PropagationFlags]::None,
             [System.Security.AccessControl.AccessControlType]::Allow
         )
+        $acl.SetAccessRule($rule)
     }
 
     Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
@@ -227,7 +228,7 @@ Function Invoke-ShareProvisioning
     Copy-ShareTemplate -TemplatePath $request.TemplatePath -DestinationPath $request.DestinationPath
     Get-ChildItem -LiteralPath $request.DestinationPath -Directory |
         Foreach-Object {
-            Set-ChildDriectoryAcl -Path $_.FullName -ShareGroups $ShareGroups
+            Set-ChildDirectoryAcl -Path $_.FullName -ShareGroups $ShareGroups
         }
     Write-Host "Folder created successfully: $DestinationPath"
 }
