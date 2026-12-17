@@ -203,6 +203,28 @@ Add-LogEntry 'INFO' 'Share Group creation completed successfully.'
 # 04-CREATE_FOLDER.ps1 checks
 #-----------------------------------------------------------
 
+try {
+    $ErrorsBeforeFolderCreation = [int] $script:Stats.Errors
+    $CreateFolder = Invoke-CreateFolder `
+        -LogFile $LogFile `
+        -Sharegroup $Sharegroup.Sharegroups
+}
+catch {
+    Add-LogEntry 'ERROR' "Folder creation failed: $($_.Exception.Message)"
+    Write-Host "Folder creation failed. See log: $LogFile" -ForegroundColor Red
+    exit 1
+}
+
+$FolderCreationErrors = [int] $script:Stats.Errors - $ErrorsBeforeFolderCreation
+if ($null -eq $CreateFolder -or
+    $CreateFolder.Errors -gt 0 -or
+    $FolderCreationErrors -gt 0) {
+    Add-LogEntry 'ERROR' 'Folder creation did not complete successfully.'
+    Write-Host "Folder creation did not complete successfully. See log: $LogFile" -ForegroundColor Red
+    exit 1
+}
+
+Add-LogEntry 'INFO' 'Folder creation completed successfully.'
 
 #-----------------------------------------------------------
 
