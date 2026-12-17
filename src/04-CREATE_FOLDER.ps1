@@ -103,9 +103,34 @@ Function New-ShareDirectory($DestinationPath)
 }
 
 # Configure inheritance and NTFS permissions
-Function Set-ShareDirectoryAcl($DestinationPath)
-{
+function Set-ShareDirectoryAcl {
+    param(
+        [Parameter(Mandatory)]
+        [string] $Path
+    )
 
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+
+    # Disable parent inheritance and keep existing inherited entries as explicit rules.
+    $acl.SetAccessRuleProtection($true, $true)
+
+    $identity = [System.Security.Principal.NTAccount]::new(
+        "$Domain\Share_TEST_All_Users"
+    )
+    $sid = $identity.Translate(
+        [System.Security.Principal.SecurityIdentifier]
+    )
+
+    $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+        $sid,
+        [System.Security.AccessControl.FileSystemRights]::ReadAndExecute,
+        [System.Security.AccessControl.InheritanceFlags]::None,
+        [System.Security.AccessControl.PropagationFlags]::None,
+        [System.Security.AccessControl.AccessControlType]::Allow
+    )
+
+    $acl.SetAccessRule($rule)
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
 }
 
 # Deploy the selected template's child folders
