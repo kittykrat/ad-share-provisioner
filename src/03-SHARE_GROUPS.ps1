@@ -15,7 +15,6 @@ param(
     [string] $CSV,
     [Parameter(Mandatory)]
     [string] $LogFile,
-
     [Parameter(Mandatory)]
     [string] $InitialDirectory
 )
@@ -24,24 +23,12 @@ param(
 # INITIALIZATION & DECLARATIVES
 #-----------------------------------------------------------
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = "Stop"
 $Stats = [ordered]@{
     'Valid-CSV' = @($true, $false)
     Errors      = 0
     Warnings    = 0
 }
-$GroupCount = [ordered]@{"Role-Created"=0}
-$Domain=$env:USERDOMAIN
-$group=$null
-$groups=$null
-$ValidCSV=$null
-$groupsmembers=$null
-$Now=$null
-$grouppath=$null
-$memberSamAccountName=$null
-$GroupExists=$null
-$groupProps=$null
-$grouppath= "OU=Groups,OU=File_Shares,OU=Applications,DC=$Domain,DC=EXAMPLE,DC=COM
 
 #-----------------------------------------------------------
 # FUNCTIONS
