@@ -14,6 +14,8 @@
 param(
     [Parameter(Mandatory)]
     [string] $LogFile,
+    [Parameter(Mandatory)]
+    [object[]] $Sharegroups
 )
 
 #-----------------------------------------------------------
