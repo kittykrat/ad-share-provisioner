@@ -147,8 +147,64 @@ Function Copy-ShareTemplate($TemplatePath, $DestinationPath)
     }
 }
 
+Function Set-ChildDirectoryAcl
+{
+    param(
+    [Parameter(Mandatory)]
+    [string] $Path,
+
+    [Parameter(Mandatory)]
+    [object[]] $ShareGroups
+    )
+
+    $folderName = Split-Path -Path $Path -Leaf
+    $folderName = $folderName -replace '\s+', '_'
+
+    If ([string]::IsNullOrWhiteSapce($folderName)) {
+        throw "Could not determine folder name from path '$Path'."
+    }
+
+    $namedGroups = @(
+        $ShareGroups | Where-Object {
+            -not [string]::IsNullOrWhiteSpace($_.Name)
+        }
+    )
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+
+    $expectedGroups = @(
+        @{ Suffix = "${folderName}_RO"; Rights = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute }
+        @{ Suffix = "${folderName}_RWD"; Rights = [System.Security.AccessControl.FileSystemRights]::Modify }
+    )
+
+    foreach ($expected in $expectedGroups) {
+        $matches = @($ShareGroups | Where-Object { $_.Name.EndsWith( $expected.Suffix,[System.StringComparison]::OrdinalIgnoreCase)})
+
+        If ($matches.Count -ne 1) {
+            throw "Expected one group ending in '$($expected.Suffix)'; found $($matches.Count)."
+        }
+
+        $sid = [System.Security.Principal.SecurityIdentifier]::new($matches[0].SID)
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+            $sid,
+            $expected.Rights,
+            [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+            [System.Security.AccessControl.InheritanceFlags]::ObjectInherit,
+            [System.Security.AccessControl.PropagationFlags]::None,
+            [System.Security.AccessControl.AccessControlType]::Allow
+        )
+    }
+
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+}
+
 # Verify expected permissions
 Function Test-ShareDirectoryAcl
+{
+
+}
+
+# Test inheritance and NTFS permissions on children within root share.
+Function Test-ChildDirectoryAcl
 {
 
 }
@@ -169,6 +225,10 @@ Function Invoke-ShareProvisioning
     
     Set-ShareDirectoryAcl -DestinationPath $request.DestinationPath -Groupsid $allUsersGroups[0].SID
     Copy-ShareTemplate -TemplatePath $request.TemplatePath -DestinationPath $request.DestinationPath
+    Get-ChildItem -LiteralPath $request.DestinationPath -Directory |
+        Foreach-Object {
+            Set-ChildDriectoryAcl -Path $_.FullName -ShareGroups $ShareGroups
+        }
     Write-Host "Folder created successfully: $DestinationPath"
 }
 
