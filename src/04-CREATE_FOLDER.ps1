@@ -102,6 +102,7 @@ Function New-ShareDirectory($DestinationPath)
     If (-not (Test-Path -LiteralPath $DestinationPath -PathType Container)) {
         throw "Destination directory does not exist: $DestinationPath"
     }
+    Write-Host "Folder created successfully: $DestinationPath"
 }
 
 # Configure inheritance and NTFS permissions
@@ -230,11 +231,16 @@ Function Invoke-ShareProvisioning
         Foreach-Object {
             Set-ChildDirectoryAcl -Path $_.FullName -ShareGroups $ShareGroups
         }
-    Write-Host "Folder created successfully: $DestinationPath"
+
 }
 
 #-----------------------------------------------------------
 # SCRIPT BEGINS
 #-----------------------------------------------------------
+
+Add-LogEntry 'INFO' "Starting folder creation for environment $Environment.`n"
+Write-Host "`nStarting folder creation for environment $Environment." -ForegroundColor DarkGreen
+
+Invoke-ShareProvisioning
 
 Add-LogEntry 'INFO' "Role ingestion finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
