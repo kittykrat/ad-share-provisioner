@@ -283,6 +283,5 @@ $Stats['ShareGroups'] = @(
     }
 )
 
-return $Stats
-
 Add-LogEntry 'INFO' "Share group creation finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
+return $Stats
