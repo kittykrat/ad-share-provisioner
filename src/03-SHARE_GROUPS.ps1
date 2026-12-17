@@ -42,7 +42,7 @@ Function Get-ShareCsvPath {
     $Dialog = New-Object System.Windows.Forms.OpenFileDialog
     $Dialog.InitialDirectory = $StartDirectory
     $Dialog.Filter = 'CSV files (*.csv)|*.csv'
-    $Dialog.Title = 'Select the roles CSV'
+    $Dialog.Title = 'Select the Share Group CSV'
 
     try {
         If ($Dialog.ShowDialog() -eq
@@ -65,7 +65,7 @@ if ([string]::IsNullOrWhiteSpace($CSV)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($CSV)) {
-    Add-LogEntry 'INFO' 'No CSV was selected; role ingestion was cancelled.'
+    Add-LogEntry 'INFO' 'No CSV was selected; share group creation was cancelled.'
     return
 }
 
@@ -91,7 +91,7 @@ if ($ShareGroups.Count -eq 0) {
 }
 
 $RequiredColumns = @('name', 'description', 'memberof', 'members', 'template')
-$ActualColumns = @($Roles[0].PSObject.Properties.Name)
+$ActualColumns = @($ShareGroups[0].PSObject.Properties.Name)
 $MissingColumns = @(
     $RequiredColumns | Where-Object { $ActualColumns -notcontains $_ }
 )
@@ -118,8 +118,8 @@ If ($CanContinue) {
 }
 
 $DuplicateNames = @(
-    $Roles |
-        Group-Object { $_.role.Trim() } |
+    $ShareGroups |
+        Group-Object { $_.name.Trim() } |
         Where-Object Count -gt 1
 )
 
@@ -285,4 +285,4 @@ $Stats['ShareGroups'] = @(
 
 return $Stats
 
-Add-LogEntry 'INFO' "Role ingestion finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
+Add-LogEntry 'INFO' "Share group creation finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
