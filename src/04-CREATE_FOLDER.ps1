@@ -83,7 +83,8 @@ Function Test-ShareProvisionRequest
     If (Test-Path -LiteralPath $DestinationPath) {
         throw "Destination already exists: $DestinationPath"
     }
-
+    return $DestinationPath
+    return $TemplatePath
 }
 
 # Create the root directory
