@@ -59,6 +59,48 @@ function Invoke-RoleIngestion {
     return $Stats
 }
 
+Function Invoke-ShareGroup {
+    param(
+        [Parameter(Mandatory)][string] $LogFile,
+        [Parameter(Mandatory)][string] $InitialDirectory,
+        [string] $CSV
+    )
+
+    . "$PSScriptRoot\src\03-SHARE_GROUPS.ps1" `
+        -CSV $CSV `
+        -LogFile $LogFile `
+        -InitialDirectory $InitialDirectory
+    return $Stats
+}
+
+Function Invoke-CreateFolder {
+    param(
+        [Parameter(Mandatory)][string] $LogFile,
+        [Parameter(Mandatory)][object[]] $ShareGroup
+    )
+
+    . "$PSScriptRoot\src\04-CREATE_FOLDER.ps1" `
+        -LogFile $LogFile `
+        -Sharegroup $Sharegroup
+    return $Stats
+}
+
+Function Write-StatusLine {
+    param(
+        [string] $Label,
+        [bool] $Value
+    )
+
+    Write-Host "$Label " -foregroundcolor Gray -NoNewLine
+
+    If ($Value) {
+        Write-Host 'True' -foregroundcolor Green
+    }
+    Else {
+        Write-Host 'False' -foregroundcolor Red
+    }
+}
+
 #-----------------------------------------------------------
 # START SCRIPT
 #-----------------------------------------------------------
@@ -159,6 +201,9 @@ Add-LogEntry 'INFO' 'Share Group creation completed successfully.'
 
 #-----------------------------------------------------------
 # 04-CREATE_FOLDER.ps1 checks
+#-----------------------------------------------------------
+
+
 #-----------------------------------------------------------
 
 $RunStats = $script:Stats
