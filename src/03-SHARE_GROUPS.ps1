@@ -205,7 +205,7 @@ foreach ($ShareGroup in $ShareGroups) {
             -ProtectedFromAccidentalDeletion $true `
             -ErrorAction Stop
       }
-      $ShareGroupByName[$GroupName] = $ExistingGroup
+      $ShareGroupsByName[$GroupName] = $ExistingGroup
     }
     catch {
         $Stats.Errors++
@@ -272,5 +272,17 @@ If (-not [string]::IsNullOrWhiteSpace($ShareGroup.memberof)) {
         Add-LogEntry 'ERROR' 'Could not add $GroupName' to '$ParentName': $($_.Exception.Message"
     }
   }
-}  
+}
+
+$Stats['ShareGroups'] = @(
+    $ShareGroupsByName.Values | ForEach-Object {
+        [pscustomobject]@{
+            Name = $_.Name
+            SID  = $_.SID.Value
+        }
+    }
+)
+
+return $Stats
+
 Add-LogEntry 'INFO' "Role ingestion finished with $($Stats.Errors) error(s) and $($Stats.Warnings) warning(s)."
